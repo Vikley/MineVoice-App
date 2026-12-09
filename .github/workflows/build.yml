@@ -14,7 +14,6 @@ jobs:
         with:
           distribution: 'temurin'
           java-version: '17'
-      - uses: android-actions/setup-android@v3
       - name: Montar e Compilar APK
         run: |
           mkdir -p app/src/main/java/com/vikley/minevoice app/src/main/res/drawable app/src/main/res/mipmap-xxxhdpi app/src/main/res/xml
