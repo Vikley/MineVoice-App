@@ -25,13 +25,61 @@ jobs:
           cp icon_mv.png app/src/main/res/mipmap-xxxhdpi/ic_launcher.png
           cp MainActivity.java app/src/main/java/com/vikley/minevoice/MainActivity.java
           cp FloatingService.java app/src/main/java/com/vikley/minevoice/FloatingService.java
+                   cat << 'EOF' > settings.gradle
+          pluginManagement {
+              repositories {
+                  google()
+                  mavenCentral()
+                  gradlePluginPortal()
+              }
+          }
+          dependencyResolutionManagement {
+              repositories {
+                  google()
+                  mavenCentral()
+              }
+          }
+          rootProject.name = "MineVoice"
+          include ':app'
+          EOF
 
-          printf 'rootProject.name = "MineVoice"\ninclude ":app"\n' > settings.gradle
-          printf 'buildscript { repositories { google(); mavenCentral() } dependencies { classpath "com.android.tools.build:gradle:8.2.2" } }\nallprojects { repositories { google(); mavenCentral() } }\n' > build.gradle
-          printf 'apply plugin: "com.android.application"\nandroid {\n  namespace "com.vikley.minevoice"\n  compileSdk 34\n  defaultConfig { applicationId "com.vikley.minevoice"; minSdk 26; targetSdk 34; versionCode 1; versionName "1.0" }\n  compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }\n}\ndependencies { implementation "androidx.core:core:1.12.0" }\n' > app/build.gradle
-          printf '<?xml version="1.0" encoding="utf-8"?><paths><cache-path name="cache" path="." /></paths>\n' > app/src/main/res/xml/file_paths.xml
+          cat << 'EOF' > build.gradle
+          plugins {
+              id 'com.android.application' version '8.2.2' apply false
+          }
+          EOF
 
-          cat << 'EOF' > app/src/main/AndroidManifest.xml
+          cat << 'EOF' > app/build.gradle
+          plugins {
+              id 'com.android.application'
+          }
+          android {
+              namespace 'com.vikley.minevoice'
+              compileSdk 34
+              defaultConfig {
+                  applicationId "com.vikley.minevoice"
+                  minSdk 26
+                  targetSdk 34
+                  versionCode 1
+                  versionName "1.0"
+              }
+              compileOptions {
+                  sourceCompatibility JavaVersion.VERSION_17
+                  targetCompatibility JavaVersion.VERSION_17
+              }
+          }
+          dependencies {
+              implementation 'androidx.core:core:1.12.0'
+          }
+          EOF
+
+          cat << 'EOF' > app/src/main/res/xml/file_paths.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <paths>
+              <cache-path name="cache" path="." />
+          </paths>
+          EOF
+           cat << 'EOF' > app/src/main/AndroidManifest.xml
           <?xml version="1.0" encoding="utf-8"?>
           <manifest xmlns:android="http://android.com">
               <uses-permission android:name="android.permission.INTERNET" />
