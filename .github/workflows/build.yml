@@ -25,6 +25,10 @@ jobs:
           cp icon_mv.png app/src/main/res/mipmap-xxxhdpi/ic_launcher.png
           cp MainActivity.java app/src/main/java/com/vikley/minevoice/MainActivity.java
           cp FloatingService.java app/src/main/java/com/vikley/minevoice/FloatingService.java
+          cat << 'EOF' > gradle.properties
+          android.useAndroidX=true
+          EOF
+          
                    cat << 'EOF' > settings.gradle
           pluginManagement {
               repositories {
