@@ -1,0 +1,439 @@
+name: Build MineVoice APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main, principal ]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Montar Projeto Android MineVoice
+        run: |
+          mkdir -p app/src/main/java/com/vikley/minevoice
+          mkdir -p app/src/main/res/drawable
+          mkdir -p app/src/main/res/mipmap-xxxhdpi
+          mkdir -p app/src/main/res/xml
+
+          cp icon_mv.png app/src/main/res/drawable/icon_mv.png
+          cp icon_falar.png app/src/main/res/drawable/icon_falar.png
+          cp icon_mutar.png app/src/main/res/drawable/icon_mutar.png
+          cp icon_prox.png app/src/main/res/drawable/icon_prox.png
+          cp icon_config.png app/src/main/res/drawable/icon_config.png
+          cp icon_mv.png app/src/main/res/mipmap-xxxhdpi/ic_launcher.png
+
+          cat << 'EOF' > settings.gradle
+          rootProject.name = "MineVoice"
+          include ':app'
+          EOF
+
+          cat << 'EOF' > build.gradle
+          buildscript {
+              repositories { google(); mavenCentral() }
+              dependencies { classpath 'com.android.tools.build:gradle:8.2.2' }
+          }
+          allprojects {
+              repositories { google(); mavenCentral() }
+          }
+          EOF
+
+          cat << 'EOF' > app/build.gradle
+          apply plugin: 'com.android.application'
+          android {
+              namespace 'com.vikley.minevoice'
+              compileSdk 34
+              defaultConfig {
+                  applicationId "com.vikley.minevoice"
+                  minSdk 26
+                  targetSdk 34
+                  versionCode 1
+                  versionName "1.0"
+              }
+              compileOptions {
+                  sourceCompatibility JavaVersion.VERSION_17
+                  targetCompatibility JavaVersion.VERSION_17
+              }
+          }
+          dependencies {
+              implementation 'androidx.core:core:1.12.0'
+          }
+          EOF
+
+          cat << 'EOF' > app/src/main/AndroidManifest.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://android.com">
+              <uses-permission android:name="android.permission.INTERNET" />
+              <uses-permission android:name="android.permission.RECORD_AUDIO" />
+              <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+              <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+              <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+              <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+              <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+
+              <application
+                  android:label="MineVoice"
+                  android:icon="@mipmap/ic_launcher"
+                  android:usesCleartextTraffic="true"
+                  android:theme="@android:style/Theme.Material.NoActionBar">
+                  <activity
+                      android:name=".MainActivity"
+                      android:exported="true"
+                      android:configChanges="orientation|screenSize|keyboardHidden">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+                  <service
+                      android:name=".FloatingService"
+                      android:exported="false"
+                      android:foregroundServiceType="microphone" />
+                  <provider
+                      android:name="androidx.core.content.FileProvider"
+                      android:authorities="com.vikley.minevoice.fileprovider"
+                      android:exported="false"
+                      android:grantUriPermissions="true">
+                      <meta-data
+                          android:name="android.support.FILE_PROVIDER_PATHS"
+                          android:resource="@xml/file_paths" />
+                  </provider>
+              </application>
+          </manifest>
+          EOF
+
+          cat << 'EOF' > app/src/main/res/xml/file_paths.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <paths>
+              <external-files-path name="downloads" path="." />
+              <cache-path name="cache" path="." />
+          </paths>
+          EOF
+
+      - name: Criar MainActivity
+        run: |
+          cat << 'EOF' > app/src/main/java/com/vikley/minevoice/MainActivity.java
+          package com.vikley.minevoice;
+
+          import android.Manifest;
+          import android.app.Activity;
+          import android.content.Intent;
+          import android.content.pm.PackageManager;
+          import android.graphics.Color;
+          import android.net.Uri;
+          import android.os.Build;
+          import android.os.Bundle;
+          import android.provider.Settings;
+          import android.view.Gravity;
+          import android.webkit.JavascriptInterface;
+          import android.webkit.PermissionRequest;
+          import android.webkit.WebChromeClient;
+          import android.webkit.WebSettings;
+          import android.webkit.WebView;
+          import android.webkit.WebViewClient;
+          import android.widget.Button;
+          import android.widget.LinearLayout;
+          import android.widget.Toast;
+          import androidx.core.content.FileProvider;
+          import java.io.File;
+          import java.io.FileOutputStream;
+          import java.io.InputStream;
+          import java.net.HttpURLConnection;
+          import java.net.URL;
+
+          public class MainActivity extends Activity {
+              public static WebView sharedWebView;
+              public static String listaJogadoresJson = "[]";
+
+              @Override
+              protected void onCreate(Bundle savedInstanceState) {
+                  super.onCreate(savedInstanceState);
+
+                  if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                      requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, 101);
+                  }
+
+                  LinearLayout root = new LinearLayout(this);
+                  root.setOrientation(LinearLayout.VERTICAL);
+                  root.setBackgroundColor(Color.parseColor("#0d1317"));
+
+                  LinearLayout topBar = new LinearLayout(this);
+                  topBar.setOrientation(LinearLayout.HORIZONTAL);
+                  topBar.setPadding(16, 16, 16, 16);
+                  topBar.setGravity(Gravity.CENTER);
+                  topBar.setBackgroundColor(Color.parseColor("#151f26"));
+
+                  Button btnBolha = new Button(this);
+                  btnBolha.setText("🟢 Ativar Bolha Flutuante");
+                  btnBolha.setBackgroundColor(Color.parseColor("#48cae4"));
+                  btnBolha.setTextColor(Color.parseColor("#081c24"));
+                  btnBolha.setOnClickListener(v -> ativarBolha());
+
+                  Button btnMod = new Button(this);
+                  btnMod.setText("📥 Instalar Mod");
+                  btnMod.setBackgroundColor(Color.parseColor("#2a9d8f"));
+                  btnMod.setTextColor(Color.WHITE);
+                  LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                      LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+                  lp.setMargins(16, 0, 0, 0);
+                  btnMod.setLayoutParams(lp);
+                  btnMod.setOnClickListener(v -> baixarEInstalarMod());
+
+                  topBar.addView(btnBolha);
+                  topBar.addView(btnMod);
+
+                  WebView webView = new WebView(this);
+                  sharedWebView = webView;
+                  WebSettings ws = webView.getSettings();
+                  ws.setJavaScriptEnabled(true);
+                  ws.setDomStorageEnabled(true);
+                  ws.setMediaPlaybackRequiresUserGesture(false);
+
+                  webView.addJavascriptInterface(new Object() {
+                      @JavascriptInterface
+                      public void onMembersUpdated(String json) {
+                          listaJogadoresJson = json;
+                      }
+                      @JavascriptInterface
+                      public void onMuteChanged(boolean m) {}
+                      @JavascriptInterface
+                      public void onProxChanged(boolean p) {}
+                  }, "AndroidBridge");
+
+                  webView.setWebViewClient(new WebViewClient());
+                  webView.setWebChromeClient(new WebChromeClient() {
+                      @Override
+                      public void onPermissionRequest(final PermissionRequest request) {
+                          request.grant(request.getResources());
+                      }
+                  });
+
+                  webView.loadUrl("https://onrender.com");
+
+                  root.addView(topBar);
+                  root.addView(webView, new LinearLayout.LayoutParams(
+                      LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.MATCH_PARENT));
+
+                  setContentView(root);
+              }
+
+              private void ativarBolha() {
+                  if (!Settings.canDrawOverlays(this)) {
+                      Toast.makeText(this, "Ative 'Sobrepor a outros apps' para o MineVoice!", Toast.LENGTH_LONG).show();
+                      Intent intent = new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,                   
+```yaml
+      - name: Criar FloatingService e Compilar APK
+        run: |
+          cat << 'EOF' > app/src/main/java/com/vikley/minevoice/FloatingService.java
+          package com.vikley.minevoice;
+
+          import android.app.Notification;
+          import android.app.NotificationChannel;
+          import android.app.NotificationManager;
+          import android.app.Service;
+          import android.content.Intent;
+          import android.graphics.Color;
+          import android.graphics.PixelFormat;
+          import android.graphics.drawable.GradientDrawable;
+          import android.os.Build;
+          import android.os.IBinder;
+          import android.view.Gravity;
+          import android.view.MotionEvent;
+          import android.view.View;
+          import android.view.WindowManager;
+          import android.widget.Button;
+          import android.widget.ImageView;
+          import android.widget.LinearLayout;
+          import android.widget.ScrollView;
+          import android.widget.SeekBar;
+          import android.widget.TextView;
+          import org.json.JSONArray;
+
+          public class FloatingService extends Service {
+              private WindowManager windowManager;
+              private LinearLayout rootLayout;
+              private WindowManager.LayoutParams params;
+              private boolean expandido = false;
+              private boolean configAberto = false;
+              private boolean falando = false;
+
+              @Override
+              public IBinder onBind(Intent intent) { return null; }
+
+              @Override
+              public void onCreate() {
+                  super.onCreate();
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                      NotificationChannel ch = new NotificationChannel("mv_channel", "MineVoice Bolha", NotificationManager.IMPORTANCE_LOW);
+                      getSystemService(NotificationManager.class).createNotificationChannel(ch);
+                      Notification notif = new Notification.Builder(this, "mv_channel")
+                          .setContentTitle("MineVoice Ativo")
+                          .setContentText("Toque na bolha flutuante para controlar a voz")
+                          .setSmallIcon(R.drawable.icon_mv)
+                          .build();
+                      startForeground(1, notif);
+                  }
+
+                  windowManager = (WindowManager) getSystemService(WINDOW_SERVICE);
+                  int type = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                      ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+                      : WindowManager.LayoutParams.TYPE_PHONE;
+
+                  params = new WindowManager.LayoutParams(
+                      WindowManager.LayoutParams.WRAP_CONTENT,
+                      WindowManager.LayoutParams.WRAP_CONTENT,
+                      type,
+                      WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+                      PixelFormat.TRANSLUCENT);
+                  params.gravity = Gravity.TOP | Gravity.START;
+                  params.x = 30;
+                  params.y = 200;
+
+                  rootLayout = new LinearLayout(this);
+                  rootLayout.setOrientation(LinearLayout.VERTICAL);
+                  desenharUI();
+                  windowManager.addView(rootLayout, params);
+              }
+
+              private void desenharUI() {
+                  rootLayout.removeAllViews();
+
+                  if (!expandido) {
+                      ImageView bolha = new ImageView(this);
+                      bolha.setImageResource(R.drawable.icon_mv);
+                      LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(135, 135);
+                      bolha.setLayoutParams(lp);
+                      configurarArraste(bolha, () -> {
+                          expandido = true;
+                          desenharUI();
+                      });
+                      rootLayout.addView(bolha);
+                      return;
+                  }
+
+                  LinearLayout barra = new LinearLayout(this);
+                  barra.setOrientation(LinearLayout.HORIZONTAL);
+                  barra.setGravity(Gravity.CENTER_VERTICAL);
+                  barra.setPadding(18, 12, 18, 12);
+
+                  GradientDrawable fundoPill = new GradientDrawable();
+                  fundoPill.setColor(Color.parseColor("#E615222B"));
+                  fundoPill.setCornerRadius(45f);
+                  fundoPill.setStroke(4, Color.parseColor("#48CAE4"));
+                  barra.setBackground(fundoPill);
+
+                  ImageView btnFalar = criarIcone(R.drawable.icon_falar);
+                  btnFalar.setOnClickListener(v -> {
+                      falando = !falando;
+                      btnFalar.setAlpha(falando ? 1.0f : 0.65f);
+                      executarJS(falando ? "window.appIniciarFala && window.appIniciarFala()" : "window.appPararFala && window.appPararFala()");
+                  });
+
+                  ImageView btnMutar = criarIcone(R.drawable.icon_mutar);
+                  btnMutar.setOnClickListener(v -> executarJS("window.appToggleMute && window.appToggleMute()"));
+
+                  ImageView btnProx = criarIcone(R.drawable.icon_prox);
+                  btnProx.setOnClickListener(v -> executarJS("window.appToggleProximidade && window.appToggleProximidade()"));
+
+                  ImageView btnConfig = criarIcone(R.drawable.icon_config);
+                  btnConfig.setOnClickListener(v -> {
+                      configAberto = !configAberto;
+                      desenharUI();
+                  });
+
+                  TextView btnRecolher = new TextView(this);
+                  btnRecolher.setText(" > ");
+                  btnRecolher.setTextColor(Color.parseColor("#48CAE4"));
+                  btnRecolher.setTextSize(22f);
+                  btnRecolher.setPadding(12, 0, 6, 0);
+                  btnRecolher.setOnClickListener(v -> {
+                      expandido = false;
+                      configAberto = false;
+                      desenharUI();
+                  });
+
+                  configurarArraste(barra, null);
+
+                  barra.addView(btnFalar);
+                  barra.addView(btnMutar);
+                  barra.addView(btnProx);
+                  barra.addView(btnConfig);
+                  barra.addView(btnRecolher);
+                  rootLayout.addView(barra);
+
+                  if (configAberto) {
+                      LinearLayout painelCfg = new LinearLayout(this);
+                      painelCfg.setOrientation(LinearLayout.VERTICAL);
+                      painelCfg.setPadding(24, 20, 24, 20);
+                      GradientDrawable fundoCfg = new GradientDrawable();
+                      fundoCfg.setColor(Color.parseColor("#F00D1317"));
+                      fundoCfg.setCornerRadius(28f);
+                      fundoCfg.setStroke(3, Color.parseColor("#2A9D8F"));
+                      painelCfg.setBackground(fundoCfg);
+
+                      LinearLayout.LayoutParams lpCfg = new LinearLayout.LayoutParams(540, LinearLayout.LayoutParams.WRAP_CONTENT);
+                      lpCfg.setMargins(0, 10, 0, 0);
+                      painelCfg.setLayoutParams(lpCfg);
+
+                      TextView lblVol = new TextView(this);
+                      lblVol.setText("🔊 Volume da Sala");
+                      lblVol.setTextColor(Color.WHITE);
+                      painelCfg.addView(lblVol);
+
+                      SeekBar seekVol = new SeekBar(this);
+                      seekVol.setMax(100);
+                      seekVol.setProgress(100);
+                      seekVol.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+                          public void onProgressChanged(SeekBar s, int p, boolean u) {
+                              executarJS("window.appMudarVolume && window.appMudarVolume(" + (p / 100.0) + ")");
+                          }
+                          public void onStartTrackingTouch(SeekBar s) {}
+                          public void onStopTrackingTouch(SeekBar s) {}
+                      });
+                      painelCfg.addView(seekVol);
+
+                      TextView lblJog = new TextView(this);
+                      lblJog.setText("🎮 Jogadores na Sala:");
+                      lblJog.setTextColor(Color.parseColor("#48CAE4"));
+                      lblJog.setPadding(0, 14, 0, 6);
+                      painelCfg.addView(lblJog);
+
+                      ScrollView scroll = new ScrollView(this);
+                      scroll.setLayoutParams(new LinearLayout.LayoutParams(
+                          LinearLayout.LayoutParams.MATCH_PARENT, 180));
+                      LinearLayout listaLayout = new LinearLayout(this);
+                      listaLayout.setOrientation(LinearLayout.VERTICAL);
+
+                      try {
+                          JSONArray arr = new JSONArray(MainActivity.listaJogadoresJson);
+                          if (arr.length() == 0) {
+                              TextView vazio = new TextView(this);
+                              vazio.setText("Nenhum jogador conectado");
+                              vazio.setTextColor(Color.GRAY);
+                              listaLayout.addView(vazio);
+                          }
+                          for (int i = 0; i < arr.length(); i++) {
+                              TextView tv = new TextView(this);
+                              tv.setText("• " + arr.getString(i));
+                              tv.setTextColor(Color.WHITE);
+                              tv.setPadding(4, 4, 4, 4);
+                              listaLayout.addView(tv);
+                          }
+                      } catch (Exception ignored) {}
+
+                      scroll.addView(listaLayout);
+                      painelCfg.addView(scroll);
+
+                      Button btnFechar = new Button(this);
