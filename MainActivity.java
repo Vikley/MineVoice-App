@@ -118,7 +118,7 @@ public class MainActivity extends Activity {
         Toast.makeText(this, "Baixando MineVoiceAddon.mcaddon...", Toast.LENGTH_SHORT).show();
         new Thread(() -> {
             try {
-                URL url = new URL("https://minevoice.onrender.com");
+                URL url = new URL("https://MineVoiceAddon.mcaddon.onrender.com");
                 HttpURLConnection conn = (HttpURLConnection) url.openConnection();
                 conn.connect();
                 File file = new File(getCacheDir(), "MineVoiceAddon.mcaddon");
